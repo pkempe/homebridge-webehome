@@ -93,8 +93,21 @@ export class WeBeHome implements DynamicPlatformPlugin {
     return WeBeHome.isNonEmptyString(config['login']) && WeBeHome.isNonEmptyString(config['password']);
   }
 
+  private get smokeDetectorsDisabled(): boolean {
+    return this.config['disableSmokeDetectors'] === true;
+  }
+
+  private supportedSensorCategories(): SensorCategory[] {
+    const categories = [SensorCategory.ContactSensor];
+    if (!this.smokeDetectorsDisabled) {
+      categories.push(SensorCategory.SmokeDetector);
+    }
+    return categories;
+  }
+
   private async handleDidFinishLaunching() {
     this.log.debug('Executed didFinishLaunching callback');
+    this.removeDisabledSmokeDetectorAccessories();
     await this.discoverSensors();
     await this.discoverSecuritySystem();
     this.startPolling();
@@ -442,8 +455,7 @@ export class WeBeHome implements DynamicPlatformPlugin {
       deviceData[TitleKey.DESCR] !== undefined &&
       sensorIdentityKeyFromData(deviceData) !== undefined &&
       deviceData[TitleKey.CAT] !== undefined &&
-      [SensorCategory.ContactSensor, SensorCategory.SmokeDetector]
-        .includes(parseInt(deviceData[TitleKey.CAT]!)),
+      this.supportedSensorCategories().includes(parseInt(deviceData[TitleKey.CAT]!)),
     );
   }
 
@@ -457,8 +469,31 @@ export class WeBeHome implements DynamicPlatformPlugin {
     }
 
     this.log.info('Removing stale WeBeHome sensor accessories:', staleAccessories.map(accessory => accessory.displayName).join(', '));
-    this.api.unregisterPlatformAccessories(PLUGIN_NAME, PLATFORM_NAME, staleAccessories);
-    for (const accessory of staleAccessories) {
+    this.unregisterSensorAccessories(staleAccessories);
+  }
+
+  /**
+   * Removes cached smoke detector accessories when smoke detectors are disabled.
+   * Runs at startup before discovery so they disappear from HomeKit even if WeBeHome is unreachable.
+   */
+  removeDisabledSmokeDetectorAccessories() {
+    if (!this.smokeDetectorsDisabled) {
+      return;
+    }
+
+    const smokeAccessories = this.accessories.filter(accessory => this.isSmokeDetectorAccessory(accessory));
+    if (smokeAccessories.length === 0) {
+      return;
+    }
+
+    this.log.info('Smoke detectors are disabled; removing them from HomeKit:',
+      smokeAccessories.map(accessory => accessory.displayName).join(', '));
+    this.unregisterSensorAccessories(smokeAccessories);
+  }
+
+  private unregisterSensorAccessories(accessories: PlatformAccessory[]) {
+    this.api.unregisterPlatformAccessories(PLUGIN_NAME, PLATFORM_NAME, accessories);
+    for (const accessory of accessories) {
       const sensorKey = this.getSensorKey(accessory);
       if (sensorKey !== undefined) {
         this.sensorAccessories.delete(sensorKey);
@@ -489,6 +524,21 @@ export class WeBeHome implements DynamicPlatformPlugin {
     if (index !== -1) {
       this.accessories.splice(index, 1);
     }
+  }
+
+  private isSmokeDetectorAccessory(accessory: PlatformAccessory): boolean {
+    if (!this.isSensorAccessory(accessory)) {
+      return false;
+    }
+
+    if (accessory.getService(this.Service.SmokeSensor)) {
+      return true;
+    }
+
+    const context = accessory.context as Record<string, unknown>;
+    const sensor = context.sensor as Record<string, unknown> | undefined;
+    const device = context.device as Record<string, unknown> | undefined;
+    return this.parseContextNumber(sensor?.deviceCategory ?? device?.deviceCategory) === SensorCategory.SmokeDetector;
   }
 
   private isSensorAccessory(accessory: PlatformAccessory): boolean {

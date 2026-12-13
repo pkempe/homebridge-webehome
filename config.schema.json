@@ -33,6 +33,12 @@
         "minimum": 1000,
         "maximum": 60000,
         "description": "How long to wait for a WeBeHome HTTP request before aborting it."
+      },
+      "disableSmokeDetectors": {
+        "title": "Disable Smoke Detectors",
+        "type": "boolean",
+        "default": false,
+        "description": "Hide all WeBeHome smoke detectors from HomeKit. When enabled, smoke detectors that were added earlier are removed from HomeKit on the next Homebridge restart."
       }
     }
   }

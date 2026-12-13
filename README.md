@@ -74,12 +74,14 @@ Add the platform to the Homebridge `platforms` array:
   "name": "WeBeHome",
   "login": "your-webehome-username",
   "password": "your-webehome-password",
-  "requestTimeoutMs": 15000
+  "requestTimeoutMs": 15000,
+  "disableSmokeDetectors": false
 }
 ```
 
 The plugin alias must be `WeBeHome`; that value is registered in `src/settings.ts` and `config.schema.json`.
 `requestTimeoutMs` is optional and defaults to 15000.
+`disableSmokeDetectors` is optional and defaults to `false`. Set it to `true` (the "Disable Smoke Detectors" checkbox in the Homebridge UI) to keep all WeBeHome smoke detectors out of HomeKit. Smoke detectors that were already added are removed from HomeKit when Homebridge restarts, so no stale sensors are left behind. Turning it off again re-adds them on the next discovery.
 
 If you used the unpublished pre-release build, update the old platform value `WeBeHome Full` to `WeBeHome` when moving to the public package.
 

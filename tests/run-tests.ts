@@ -426,6 +426,94 @@ test('WeBeHome keeps sensors with the same SUID on different base units separate
   assert.equal((await platform.fetchStatusForSensor('2:10'))?.[TitleKey.DESCR], 'Base two back door');
 });
 
+function smokeAndContactResponse() {
+  return [
+    'headers',
+    row(sensorData({
+      [TitleKey.SUID]: '10',
+      [TitleKey.DESCR]: 'Front door',
+    })),
+    row(sensorData({
+      [TitleKey.SUID]: '20',
+      [TitleKey.DESCR]: 'Hallway smoke',
+      [TitleKey.CAT]: SensorCategory.SmokeDetector.toString(),
+      [TitleKey.OperationStatus]: '88',
+    })),
+  ].join('</br>');
+}
+
+function platformWithResponse(api: unknown, response: string, config: Record<string, unknown> = {}) {
+  const platform = new WeBeHome(fakeLog() as never, {
+    name: 'WeBeHome',
+    login: 'login',
+    password: 'password',
+    ...config,
+  } as never, api as never);
+  (platform as unknown as { webehomeapi: { fetchStatus: () => Promise<string> } }).webehomeapi = {
+    fetchStatus: async () => response,
+  };
+  return platform;
+}
+
+test('WeBeHome exposes smoke detectors by default', async () => {
+  const { api, registered } = homebridgeApi();
+  const platform = platformWithResponse(api, smokeAndContactResponse());
+
+  await platform.discoverSensors();
+
+  assert.deepEqual(registered.map(accessory => accessory.UUID), ['uuid:1:10', 'uuid:1:20']);
+});
+
+test('WeBeHome skips smoke detectors when disableSmokeDetectors is set', async () => {
+  const { api, registered } = homebridgeApi();
+  const platform = platformWithResponse(api, smokeAndContactResponse(), { disableSmokeDetectors: true });
+
+  await platform.discoverSensors();
+
+  assert.deepEqual(registered.map(accessory => accessory.UUID), ['uuid:1:10']);
+});
+
+test('WeBeHome removes cached smoke detectors when disabled, even if WeBeHome is unreachable', async () => {
+  const { api, registered, unregistered } = homebridgeApi();
+  const enabled = platformWithResponse(api, smokeAndContactResponse());
+  await enabled.discoverSensors();
+  const cached = [...registered];
+
+  const disabled = platformWithResponse(api, smokeAndContactResponse(), { disableSmokeDetectors: true });
+  (disabled as unknown as { webehomeapi: { fetchStatus: () => Promise<string | null> } }).webehomeapi = {
+    fetchStatus: async () => null,
+  };
+  // Simulate a restored cache: one accessory carries only serialized context, no live service.
+  const restoredSmoke = new api.platformAccessory('Hallway smoke', 'uuid:1:20');
+  restoredSmoke.context.sensor = JSON.parse(JSON.stringify({
+    buid: 1, suid: 20, deviceCategory: SensorCategory.SmokeDetector.toString(),
+  }));
+  disabled.configureAccessory(cached[0] as never);
+  disabled.configureAccessory(restoredSmoke as never);
+
+  disabled.removeDisabledSmokeDetectorAccessories();
+  await disabled.discoverSensors();
+
+  assert.deepEqual(unregistered.map(accessory => accessory.UUID), ['uuid:1:20']);
+  assert.deepEqual(disabled.accessories.map(accessory => accessory.UUID), ['uuid:1:10']);
+});
+
+test('WeBeHome cleans up smoke detectors still cached after discovery when disabled', async () => {
+  const { api, registered, unregistered } = homebridgeApi();
+  const enabled = platformWithResponse(api, smokeAndContactResponse());
+  await enabled.discoverSensors();
+
+  const disabled = platformWithResponse(api, smokeAndContactResponse(), { disableSmokeDetectors: true });
+  for (const accessory of registered) {
+    disabled.configureAccessory(accessory as never);
+  }
+
+  await disabled.discoverSensors();
+
+  assert.deepEqual(unregistered.map(accessory => accessory.UUID), ['uuid:1:20']);
+  assert.deepEqual(disabled.accessories.map(accessory => accessory.UUID), ['uuid:1:10']);
+});
+
 test('parseSecuritySystemStatus validates and extracts status text', () => {
   assert.deepEqual(parseSecuritySystemStatus('Status:security-uuid:Avlarmat'), {
     uuid: 'security-uuid',

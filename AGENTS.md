@@ -8,7 +8,7 @@ The plugin currently exposes:
 
 - One HomeKit `SecuritySystem` accessory for the WeBeHome alarm.
 - WeBeHome contact sensors as HomeKit `ContactSensor` services.
-- WeBeHome smoke sensors as HomeKit `SmokeSensor` services.
+- WeBeHome smoke sensors as HomeKit `SmokeSensor` services, unless the `disableSmokeDetectors` config option is `true`. In that case they are filtered out of discovery and any cached smoke accessories are unregistered at startup (before discovery, so it works even if WeBeHome is unreachable).
 - Sensor low-battery status from the WeBeHome `LastSignal` field.
 
 Motion sensors are deliberately not implemented. `src/WeBeHomeSensor.ts` still defines the WeBeHome motion category for parsing clarity, but `src/WeBeHomePlatform.ts` filters motion devices out until the WeBeHome motion `OperationStatus` values are confirmed.
